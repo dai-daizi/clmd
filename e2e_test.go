@@ -397,6 +397,30 @@ func TestLinkAndUnset(t *testing.T) {
 	}
 }
 
+func TestMigrateCommittedFile(t *testing.T) {
+	w := newWorld(t)
+	w.team.writeFile("CLAUDE.md", doc)
+	w.team.git(w.team.app, "add", "CLAUDE.md")
+	w.team.git(w.team.app, "commit", "-qm", "add CLAUDE.md")
+	w.team.git(w.team.app, "push", "-q", w.appRemote, "HEAD:main")
+
+	a := w.device("A")
+	a.clmd("init", w.storeRemote)
+	a.git(a.app, "rm", "-q", "--cached", "CLAUDE.md")
+	a.clmd("adopt", "CLAUDE.md")
+	a.assertLinked("CLAUDE.md")
+	if out, err := a.clmdErr("status"); err != nil {
+		t.Fatalf("a staged deletion is not a leak, got %v:\n%s", err, out)
+	}
+
+	a.git(a.app, "commit", "-qm", "stop tracking CLAUDE.md")
+	a.assertGitClean()
+	a.clmd("status")
+	if got := a.readFile("CLAUDE.md"); got != doc {
+		t.Errorf("content through the link = %q", got)
+	}
+}
+
 func TestStatusFailsOnLeak(t *testing.T) {
 	_, a, _ := twoDevices(t)
 	a.git(a.app, "add", "-f", "CLAUDE.md")

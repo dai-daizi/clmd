@@ -438,17 +438,30 @@ func unlinkedStoreFiles(projectStore string, managed []string) ([]string, error)
 	return unlinked, err
 }
 
-// untrackedPaths reports whether git status shows rel or anything below it.
+// untrackedPaths reports whether git status shows rel or anything below it
+// as content git would pick up. Deletions don't count: right after
+// `git rm --cached` on a now-linked file, the staged deletion is expected.
 func untrackedPaths(root string) (func(rel string) bool, error) {
 	out, err := gitx.Run(root, "status", "--porcelain", "-z", "--untracked-files=all")
 	if err != nil {
 		return nil, err
 	}
 	var paths []string
-	for _, entry := range strings.Split(out, "\x00") {
-		if len(entry) > 3 {
-			paths = append(paths, entry[3:])
+	entries := strings.Split(out, "\x00")
+	for i := 0; i < len(entries); i++ {
+		entry := entries[i]
+		if len(entry) <= 3 {
+			continue
 		}
+		x, y := entry[0], entry[1]
+		// With -z, a rename or copy is followed by its source path as a bare entry.
+		if x == 'R' || x == 'C' {
+			i++
+		}
+		if x == 'D' || y == 'D' {
+			continue
+		}
+		paths = append(paths, entry[3:])
 	}
 	return func(rel string) bool {
 		for _, p := range paths {
